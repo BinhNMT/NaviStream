@@ -1,0 +1,32 @@
+# Tiến độ Dự án — NaviStream
+
+- [x] **Phase 0: Project Bootstrap & Governance Setup**
+  - Khởi tạo dự án Flutter Android (`navistream`, org `dev.navistream`).
+  - Kiểm tra môi trường (`flutter doctor`) và `flutter analyze` sạch lỗi.
+  - Khởi tạo Git repository (`git init`).
+  - Thiết lập bộ tài liệu quản trị (`AGENTS.md`, `docs/context.md`, `docs/progress.md`).
+- [x] **Phase 1: Capture & Raw Log**
+  - Cấu hình `targetSdk = 35` (Android 15) và khai báo `MapsNotificationService` (`BIND_NOTIFICATION_LISTENER_SERVICE`) trong `AndroidManifest.xml`.
+  - Cài đặt tầng Native Kotlin (`MapsNotificationService.kt`, `MainActivity.kt`) lắng nghe gói `com.google.android.apps.maps` và đẩy raw payload qua `EventChannel` / `MethodChannel`.
+  - Cài đặt tầng Flutter (`notification_bridge.dart`, `raw_log_controller.dart`, `home_screen.dart`) hiển thị trạng thái quyền và console Raw Log (kèm Copy/Clear).
+  - Kiểm tra `flutter analyze` sạch lỗi và `flutter test` pass (2/2 tests).
+- [x] **Phase 2: Google Maps Parser & JSON Schema**
+  - Chốt JSON Payload Schema (ASCII-only) và quy tắc parse dựa trên Raw Log thực tế Android 15 vào `docs/context.md`.
+  - Bổ sung tính `largeIconHash` (SHA-256 rút gọn 16 ký tự hex) trong `MapsNotificationService.kt` và cập nhật `RawNotificationEvent`.
+  - Triển khai module thuần Dart `lib/core/parser/` (`VietnameseNormalizer`, `NavigationData`, `MapsNotificationParser`, `NavigationSessionTracker` với debounce 500 ms cho `removed`).
+  - Tích hợp thẻ **Parsed JSON Preview** (kèm `iconHash`) vào `RawLogController` và `HomeScreen`.
+  - Kiểm tra `flutter analyze` sạch lỗi và `flutter test` pass (9/9 tests).
+  - Deploy & test thực tế trên thiết bị **TECNO KM5n** (`144301556V001191`, Android 15 / API 35):
+    - Xác nhận parse chuẩn trạng thái `navigating` (ASCII-only: `distance`, `street`, `duration`, `remainingDistance`, `eta`).
+    - Xác nhận debounce 500 ms phát `status: "stopped"` đúng khi bấm dừng chỉ đường trên Google Maps.
+    - Đã nạp 3 mã `largeIconHash` thực tế (`straight`: `13ed96aa7be74e96`, `turn_right`: `d3b4613b56437752`, `turn_left`: `6b3b9b43a4850093`) vào `MapsNotificationParser.defaultIconHashToManeuver`; các hướng phụ khác (quay đầu, vòng xuyến...) có thể bổ sung tiếp khi thu thập thêm hash.
+- [x] **Phase 2.5: Bitmap Preview & Trip Log**
+  - Cập nhật tầng Native (`MapsNotificationService.kt`, `MainActivity.kt`) gửi `largeIconPng` (chỉ khi gặp `largeIconHash` mới hoặc chưa có trong `icon_cache`) và cung cấp `getAppStorageDir` qua `MethodChannel`.
+  - Triển khai `IconCacheStore` (lưu/đọc `<hash>.png`) và `TripLogStore` (tự động tạo/lưu/đọc/xóa/export file JSON từng chuyến đi trong `<filesDir>/trips/`).
+  - Cập nhật `RawLogController` & `HomeScreen` hiển thị Bitmap + `iconHash` ngay trong `Parsed JSON Preview`, thêm nút mở màn hình `TripHistoryScreen` (xem danh sách trip, chi tiết timeline từng bước kèm Bitmap + JSON, copy/export JSON).
+  - Rút gọn JSON Payload Schema sang dạng compact (`st`: `0`/`1`/`2`, `dist`, `str`, `dir`: `ST`/`TL`/`TR`/`SL`/`SR`/`UT`/`RA`/`AR`/`UNK`, `dur`, `rem`, `eta`) và đồng bộ `NavigationData`, `MapsNotificationParser.defaultIconHashToDir`, `TripLogStore`, UI & unit tests.
+  - Kiểm tra `flutter analyze` sạch lỗi, `flutter test` pass (13/13 tests), `flutter build apk --debug` thành công và đã deploy lên **TECNO KM5n** (`144301556V001191`).
+- [ ] **Phase 3: Wi-Fi TCP Transport & Full Integration** *(Chờ xác nhận trước khi triển khai)*
+  - Triển khai `McuTransport` (abstract interface) và `TcpMcuTransport` (Raw TCP Socket, JSON line `\n`, kết nối/ngắt kết nối, xử lý lỗi/reconnect) trong `lib/core/transport/`.
+  - Bổ sung cấu hình **IP / Port tĩnh** (mặc định `192.168.1.50:8080`, chỉnh sửa được trên UI), nút **Connect / Disconnect**, trạng thái kết nối MCU và nút **Send Test** trên `HomeScreen`.
+  - Kết nối luồng dữ liệu từ `NavigationSessionTracker` sang `McuTransport` và viết unit/widget test cho Phase 3.
