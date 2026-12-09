@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/native/notification_bridge.dart';
+import '../../core/parser/mono_bitmap_encoder.dart';
+import '../../core/transport/mcu_transport.dart';
 import '../controllers/raw_log_controller.dart';
+import '../widgets/mono_bitmap_preview.dart';
 import 'trip_history_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -17,6 +20,9 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final RawLogController _controller;
   late final bool _ownsController;
+  late final TextEditingController _hostController;
+  late final TextEditingController _portController;
+  bool _hasEditedEndpoint = false;
 
   @override
   void initState() {
@@ -24,7 +30,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? RawLogController();
-    _controller.initialize();
+    _hostController = TextEditingController(text: _controller.mcuEndpoint.host);
+    _portController = TextEditingController(
+      text: _controller.mcuEndpoint.port.toString(),
+    );
+    _initializeController();
+  }
+
+  Future<void> _initializeController() async {
+    await _controller.initialize();
+    if (!mounted || _hasEditedEndpoint) return;
+    final endpoint = _controller.mcuEndpoint;
+    if (_hostController.text != endpoint.host) {
+      _hostController.text = endpoint.host;
+    }
+    final portText = endpoint.port.toString();
+    if (_portController.text != portText) {
+      _portController.text = portText;
+    }
   }
 
   @override
@@ -37,10 +60,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _hostController.dispose();
+    _portController.dispose();
     if (_ownsController) {
       _controller.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _sendTestPayload() async {
+    final sent = await _controller.sendTestToMcu();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          sent ? 'Đã gửi gói test sang MCU' : 'Gửi gói test thất bại',
+        ),
+      ),
+    );
   }
 
   Future<void> _copyAllLogs() async {
@@ -80,57 +117,78 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       body: ListenableBuilder(
         listenable: _controller,
         builder: (context, _) {
-          return Column(
-            children: [
-              _StatusCard(controller: _controller),
-              _ParsedPreviewCard(controller: _controller),
-              if (_controller.errorMessage != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Material(
-                    color: Theme.of(context).colorScheme.errorContainer,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.error_outline,
-                            color: Theme.of(context).colorScheme.onErrorContainer,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _controller.errorMessage!,
-                              style: TextStyle(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onErrorContainer,
-                              ),
+          return CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  children: [
+                    _StatusCard(controller: _controller),
+                    _McuConnectionCard(
+                      controller: _controller,
+                      hostController: _hostController,
+                      portController: _portController,
+                      onEndpointEdited: () {
+                        _hasEditedEndpoint = true;
+                      },
+                      onSendTest: _sendTestPayload,
+                    ),
+                    _ParsedPreviewCard(controller: _controller),
+                    if (_controller.errorMessage != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Material(
+                          color: Theme.of(context).colorScheme.errorContainer,
+                          borderRadius: BorderRadius.circular(8),
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.error_outline,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onErrorContainer,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _controller.errorMessage!,
+                                    style: TextStyle(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onErrorContainer,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
+                        ),
                       ),
+                    _LogToolbar(
+                      logCount: _controller.logs.length,
+                      onCopy: _copyAllLogs,
+                      onClear: _controller.clearLogs,
                     ),
+                  ],
+                ),
+              ),
+              if (_controller.logs.isEmpty)
+                const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: _EmptyLogState(),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                  sliver: SliverList.separated(
+                    itemCount: _controller.logs.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      return _RawLogCard(event: _controller.logs[index]);
+                    },
                   ),
                 ),
-              _LogToolbar(
-                logCount: _controller.logs.length,
-                onCopy: _copyAllLogs,
-                onClear: _controller.clearLogs,
-              ),
-              Expanded(
-                child: _controller.logs.isEmpty
-                    ? const _EmptyLogState()
-                    : ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-                        itemCount: _controller.logs.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (context, index) {
-                          return _RawLogCard(event: _controller.logs[index]);
-                        },
-                      ),
-              ),
             ],
           );
         },
@@ -150,9 +208,9 @@ class _StatusCard extends StatelessWidget {
     final connected = controller.isListenerConnected;
 
     return Card(
-      margin: const EdgeInsets.all(12),
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -210,6 +268,209 @@ class _StatusCard extends StatelessWidget {
   }
 }
 
+class _McuConnectionCard extends StatelessWidget {
+  const _McuConnectionCard({
+    required this.controller,
+    required this.hostController,
+    required this.portController,
+    required this.onEndpointEdited,
+    required this.onSendTest,
+  });
+
+  final RawLogController controller;
+  final TextEditingController hostController;
+  final TextEditingController portController;
+  final VoidCallback onEndpointEdited;
+  final VoidCallback onSendTest;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = controller.mcuStatus;
+    final isLocked = status.isConnected || status.isBusy;
+    final errorMessage = controller.mcuErrorMessage;
+    final statusBadge = _statusDisplay(context, status.state);
+
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(statusBadge.icon, color: statusBadge.color, size: 18),
+                const SizedBox(width: 6),
+                Text(
+                  'MCU Wi-Fi TCP',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusBadge.color.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    statusBadge.label,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: statusBadge.color,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                if (status.isBusy)
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: hostController,
+                    enabled: !isLocked,
+                    onChanged: (_) => onEndpointEdited(),
+                    decoration: const InputDecoration(
+                      labelText: 'IP MCU',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 96,
+                  child: TextField(
+                    controller: portController,
+                    enabled: !isLocked,
+                    onChanged: (_) => onEndpointEdited(),
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Port',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (isLocked)
+                  OutlinedButton.icon(
+                    onPressed: controller.disconnectMcu,
+                    icon: const Icon(Icons.link_off, size: 18),
+                    label: const Text('Ngắt kết nối'),
+                  )
+                else
+                  FilledButton.icon(
+                    onPressed: () => controller.connectMcu(
+                      host: hostController.text,
+                      portText: portController.text,
+                    ),
+                    icon: const Icon(Icons.wifi, size: 18),
+                    label: const Text('Kết nối'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: status.isConnected ? onSendTest : null,
+                  icon: const Icon(Icons.send, size: 18),
+                  label: const Text('Send Test'),
+                ),
+              ],
+            ),
+            if (status.sentCount > 0 || status.isConnected) ...[
+              const SizedBox(height: 6),
+              Text(
+                _formatTelemetry(status),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            if (errorMessage != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                errorMessage,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatTelemetry(McuTransportStatus status) {
+    final base = 'Đã gửi: ${status.sentCount} gói';
+    final sentAt = status.lastSentAt;
+    if (sentAt == null) return base;
+    final hh = sentAt.hour.toString().padLeft(2, '0');
+    final mm = sentAt.minute.toString().padLeft(2, '0');
+    final ss = sentAt.second.toString().padLeft(2, '0');
+    return '$base • $hh:$mm:$ss';
+  }
+
+  _StatusBadge _statusDisplay(BuildContext context, McuConnectionState state) {
+    switch (state) {
+      case McuConnectionState.connected:
+        return _StatusBadge(
+          icon: Icons.wifi,
+          color: Colors.green.shade700,
+          label: 'Đã kết nối',
+        );
+      case McuConnectionState.connecting:
+        return _StatusBadge(
+          icon: Icons.sync,
+          color: Colors.blue.shade700,
+          label: 'Đang kết nối...',
+        );
+      case McuConnectionState.reconnecting:
+        return _StatusBadge(
+          icon: Icons.sync_problem,
+          color: Colors.orange.shade800,
+          label: 'Đang kết nối lại...',
+        );
+      case McuConnectionState.error:
+        return _StatusBadge(
+          icon: Icons.error_outline,
+          color: Theme.of(context).colorScheme.error,
+          label: 'Lỗi',
+        );
+      case McuConnectionState.disconnected:
+        return _StatusBadge(
+          icon: Icons.wifi_off,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          label: 'Chưa kết nối',
+        );
+    }
+  }
+}
+
+class _StatusBadge {
+  const _StatusBadge({
+    required this.icon,
+    required this.color,
+    required this.label,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String label;
+}
+
 class _ParsedPreviewCard extends StatelessWidget {
   const _ParsedPreviewCard({required this.controller});
 
@@ -257,27 +518,53 @@ class _ParsedPreviewCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            if (iconHash != null || iconPng != null) ...[
+            if (iconHash != null ||
+                iconPng != null ||
+                (parsed?.ico.isNotEmpty ?? false)) ...[
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E293B),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: iconPng != null
-                        ? Image.memory(
-                            iconPng,
-                            fit: BoxFit.contain,
-                            gaplessPlayback: true,
-                          )
-                        : const Icon(
-                            Icons.navigation_outlined,
-                            color: Colors.white70,
-                          ),
+                  Column(
+                    children: [
+                      Container(
+                        width: 48,
+                        height: 48,
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E293B),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: iconPng != null
+                            ? Image.memory(
+                                iconPng,
+                                fit: BoxFit.contain,
+                                gaplessPlayback: true,
+                              )
+                            : const Icon(
+                                Icons.navigation_outlined,
+                                color: Colors.white70,
+                              ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Gốc',
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(width: 8),
+                  Column(
+                    children: [
+                      MonoBitmapPreview(
+                        icoBase64: parsed?.ico ?? '',
+                        size: 48,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '1-bit 32x32',
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                    ],
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -297,6 +584,13 @@ class _ParsedPreviewCard extends StatelessWidget {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
+                        if (parsed != null && parsed.ico.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            '${MonoBitmapEncoder.packedByteLength} B • ${parsed.ico.length} chars Base64',
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -324,9 +618,17 @@ class _ParsedPreviewCard extends StatelessWidget {
                 ),
               )
             else
-              SelectableText(
-                parsed.toPrettyJson(),
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 150),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    parsed.toPrettyJson(),
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
               ),
           ],
         ),

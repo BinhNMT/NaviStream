@@ -22,7 +22,7 @@ class TripStep {
         data.status == other.data.status &&
         data.distance == other.data.distance &&
         data.street == other.data.street &&
-        data.dir == other.data.dir &&
+        data.ico == other.data.ico &&
         data.duration == other.data.duration &&
         data.remainingDistance == other.data.remainingDistance &&
         data.eta == other.data.eta;

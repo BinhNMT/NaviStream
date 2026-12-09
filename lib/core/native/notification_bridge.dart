@@ -17,6 +17,7 @@ class RawNotificationEvent {
     this.tickerText,
     this.largeIconHash,
     this.largeIconPng,
+    this.largeIconAlpha32,
   });
 
   final String eventType;
@@ -30,6 +31,7 @@ class RawNotificationEvent {
   final String? tickerText;
   final String? largeIconHash;
   final Uint8List? largeIconPng;
+  final Uint8List? largeIconAlpha32;
   final Map<String, String> extras;
 
   factory RawNotificationEvent.fromMap(Map<Object?, Object?> map) {
@@ -43,6 +45,7 @@ class RawNotificationEvent {
       }
     }
     final rawPng = map['largeIconPng'];
+    final rawAlpha32 = map['largeIconAlpha32'];
 
     return RawNotificationEvent(
       eventType: map['eventType']?.toString() ?? 'unknown',
@@ -56,6 +59,7 @@ class RawNotificationEvent {
       tickerText: map['tickerText']?.toString(),
       largeIconHash: map['largeIconHash']?.toString(),
       largeIconPng: rawPng is Uint8List ? rawPng : null,
+      largeIconAlpha32: rawAlpha32 is Uint8List ? rawAlpha32 : null,
       extras: Map.unmodifiable(parsedExtras),
     );
   }
@@ -76,6 +80,7 @@ class RawNotificationEvent {
       'category': category,
       'tickerText': tickerText,
       'largeIconHash': largeIconHash,
+      'hasLargeIconAlpha32': largeIconAlpha32 != null,
       'extras': extras,
     });
   }

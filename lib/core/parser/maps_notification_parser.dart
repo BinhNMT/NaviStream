@@ -1,36 +1,17 @@
 import 'dart:async';
 
 import '../native/notification_bridge.dart';
+import 'mono_bitmap_encoder.dart';
 import 'navigation_data.dart';
 import 'vietnamese_normalizer.dart';
 
 /// Pure Dart parser that converts Google Maps raw notifications into [NavigationData].
 class MapsNotificationParser {
-  MapsNotificationParser({
-    Map<String, String>? iconHashToDir,
-  }) : _iconHashToDir = Map.unmodifiable(
-         iconHashToDir ?? defaultIconHashToDir,
-       );
+  const MapsNotificationParser();
 
-  /// Default largeIcon SHA-256 (16-char hex) mappings captured on Android 15.
-  static const Map<String, String> defaultIconHashToDir = {
-    '13ed96aa7be74e96': 'ST',
-    'd3b4613b56437752': 'TR',
-    '6b3b9b43a4850093': 'TL',
-  };
-
-  final Map<String, String> _iconHashToDir;
-
-  static final List<MapEntry<RegExp, String>> _keywordRules = [
-    MapEntry(RegExp(r'\b(re trai|turn left)\b'), 'TL'),
-    MapEntry(RegExp(r'\b(re phai|turn right)\b'), 'TR'),
-    MapEntry(RegExp(r'\b(chech trai|keep left|slight left)\b'), 'SL'),
-    MapEntry(RegExp(r'\b(chech phai|keep right|slight right)\b'), 'SR'),
-    MapEntry(RegExp(r'\b(quay dau|u-?turn)\b'), 'UT'),
-    MapEntry(RegExp(r'\b(vong xuyen|roundabout)\b'), 'RA'),
-    MapEntry(RegExp(r'\b(di thang|continue|straight)\b'), 'ST'),
-    MapEntry(RegExp(r'\b(den noi|da den|arrived)\b'), 'AR'),
-  ];
+  static final RegExp _arrivedPattern = RegExp(
+    r'\b(den noi|da den|dich den|arrived|destination)\b',
+  );
 
   /// Parses a single `posted` notification event. Returns `null` if the
   /// notification is not an active navigation update.
@@ -40,22 +21,30 @@ class MapsNotificationParser {
 
     final rawTitle = _cleanExtra(event.extras['android.title']);
     final rawText = _cleanExtra(event.extras['android.text']);
+    final rawBigText = _cleanExtra(event.extras['android.bigText']);
     final rawSubText = _cleanExtra(event.extras['android.subText']);
+    final rawTicker = _cleanExtra(event.tickerText);
 
     final distance = VietnameseNormalizer.toAscii(rawTitle);
     final street = VietnameseNormalizer.toAscii(rawText);
+    final bigText = VietnameseNormalizer.toAscii(rawBigText);
+    final tickerText = VietnameseNormalizer.toAscii(rawTicker);
     final subParts = _parseSubText(rawSubText);
 
-    final dir = _resolveDir(
-      largeIconHash: event.largeIconHash,
-      normalizedCombinedText: '$distance $street'.toLowerCase(),
-    );
+    final combinedForArrival = [
+      distance,
+      street,
+      bigText,
+      tickerText,
+    ].where((s) => s.isNotEmpty).join(' ').toLowerCase();
 
-    final isArrived =
-        dir == 'AR' ||
-        street.toLowerCase().contains('da den') ||
-        street.toLowerCase().contains('den noi') ||
-        street.toLowerCase().contains('arrived');
+    final isArrived = _arrivedPattern.hasMatch(combinedForArrival);
+
+    final alpha32 = event.largeIconAlpha32;
+    final ico =
+        (alpha32 != null && alpha32.length == MonoBitmapEncoder.pixelCount)
+            ? MonoBitmapEncoder.encodeAlpha32ToBase64(alpha32)
+            : '';
 
     return NavigationData(
       status: isArrived
@@ -63,28 +52,11 @@ class MapsNotificationParser {
           : NavigationData.statusNavigating,
       distance: distance,
       street: street,
-      dir: dir,
+      ico: ico,
       duration: subParts.duration,
       remainingDistance: subParts.remainingDistance,
       eta: subParts.eta,
     );
-  }
-
-  String _resolveDir({
-    required String? largeIconHash,
-    required String normalizedCombinedText,
-  }) {
-    if (largeIconHash != null && _iconHashToDir.containsKey(largeIconHash)) {
-      return _iconHashToDir[largeIconHash]!;
-    }
-
-    for (final rule in _keywordRules) {
-      if (rule.key.hasMatch(normalizedCombinedText)) {
-        return rule.value;
-      }
-    }
-
-    return 'UNK';
   }
 
   _SubTextParts _parseSubText(String rawSubText) {

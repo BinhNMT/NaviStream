@@ -24,9 +24,14 @@
   - Cập nhật tầng Native (`MapsNotificationService.kt`, `MainActivity.kt`) gửi `largeIconPng` (chỉ khi gặp `largeIconHash` mới hoặc chưa có trong `icon_cache`) và cung cấp `getAppStorageDir` qua `MethodChannel`.
   - Triển khai `IconCacheStore` (lưu/đọc `<hash>.png`) và `TripLogStore` (tự động tạo/lưu/đọc/xóa/export file JSON từng chuyến đi trong `<filesDir>/trips/`).
   - Cập nhật `RawLogController` & `HomeScreen` hiển thị Bitmap + `iconHash` ngay trong `Parsed JSON Preview`, thêm nút mở màn hình `TripHistoryScreen` (xem danh sách trip, chi tiết timeline từng bước kèm Bitmap + JSON, copy/export JSON).
-  - Rút gọn JSON Payload Schema sang dạng compact (`st`: `0`/`1`/`2`, `dist`, `str`, `dir`: `ST`/`TL`/`TR`/`SL`/`SR`/`UT`/`RA`/`AR`/`UNK`, `dur`, `rem`, `eta`) và đồng bộ `NavigationData`, `MapsNotificationParser.defaultIconHashToDir`, `TripLogStore`, UI & unit tests.
-  - Kiểm tra `flutter analyze` sạch lỗi, `flutter test` pass (13/13 tests), `flutter build apk --debug` thành công và đã deploy lên **TECNO KM5n** (`144301556V001191`).
-- [ ] **Phase 3: Wi-Fi TCP Transport & Full Integration** *(Chờ xác nhận trước khi triển khai)*
-  - Triển khai `McuTransport` (abstract interface) và `TcpMcuTransport` (Raw TCP Socket, JSON line `\n`, kết nối/ngắt kết nối, xử lý lỗi/reconnect) trong `lib/core/transport/`.
-  - Bổ sung cấu hình **IP / Port tĩnh** (mặc định `192.168.1.50:8080`, chỉnh sửa được trên UI), nút **Connect / Disconnect**, trạng thái kết nối MCU và nút **Send Test** trên `HomeScreen`.
-  - Kết nối luồng dữ liệu từ `NavigationSessionTracker` sang `McuTransport` và viết unit/widget test cho Phase 3.
+  - Chuyển đổi công nghệ biểu diễn maneuver sang bitmap đơn sắc **1-bit 32×32 (128 byte)** mã hóa **Base64** trong trường JSON `"ico"` (Horizontal row-major, MSB-first, ngưỡng `alpha > 128 -> bit 1`) và bỏ trường `"dir"`:
+    - `MapsNotificationService.kt` scale `largeIcon` về 32×32 trích xuất `largeIconAlpha32` (1024 byte, cache in-memory theo `largeIconHash`).
+    - `MonoBitmapEncoder` thuần Dart đóng gói 128 byte 1-bit và mã hóa Base64 vào `NavigationData.ico`.
+    - `HomeScreen` & `TripDetailScreen` hiển thị song song ảnh gốc PNG và ảnh preview 1-bit 32×32 (`MonoBitmapPreview`) để so sánh/debug.
+  - Kiểm tra `flutter analyze` sạch lỗi (`No issues found!`), `flutter test` pass (14/14 tests), `flutter build apk --debug` thành công và đã deploy qua `flutter install --debug` lên **TECNO KM5n** (`144301556V001191`) — sẵn sàng bước sang Phase 3.
+- [x] **Phase 3: Wi-Fi TCP Transport & Full Integration**
+  - Khai báo quyền `INTERNET` trong `AndroidManifest.xml` và triển khai `McuConfigStore` lưu cấu hình IP/Port tĩnh tại `<filesDir>/mcu_config.json`.
+  - Triển khai `McuTransport` (abstract interface, `McuEndpoint`, `McuTransportStatus`, `buildSampleTestNavigationData`) và `TcpMcuTransport` (Raw TCP Socket `\n`-delimited JSON line, hàng đợi ghi tuần tự, `TCP_NODELAY`, tự động reconnect khi rớt kết nối bất ngờ) trong `lib/core/transport/`.
+  - Tích hợp luồng truyền tự động (kèm khử trùng lặp bản tin liên tiếp và đồng bộ trạng thái đang dẫn đường khi vừa kết nối) vào `RawLogController`, cùng thẻ **MCU Wi-Fi TCP** trên `HomeScreen` (IP/Port, `Kết nối` / `Ngắt kết nối`, trạng thái kết nối, bộ đếm gói đã gửi, `Send Test`).
+  - Kiểm tra `flutter analyze` sạch lỗi (`No issues found!`) và `flutter test` pass (25/25 tests, bao gồm loopback TCP & widget integration tests).
+  - Đã build `app-debug.apk` (`flutter build apk --debug`) và cài đặt lên thiết bị **TECNO KM5n** (`144301556V001191`, Android 15 / API 35) qua `flutter install --debug`.

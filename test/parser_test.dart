@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navistream/core/native/notification_bridge.dart';
 import 'package:navistream/core/parser/maps_notification_parser.dart';
+import 'package:navistream/core/parser/mono_bitmap_encoder.dart';
 import 'package:navistream/core/parser/navigation_data.dart';
 import 'package:navistream/core/parser/vietnamese_normalizer.dart';
 
@@ -22,9 +25,43 @@ void main() {
     });
   });
 
+  group('MonoBitmapEncoder', () {
+    test('applies alpha > 128 threshold and packs Horizontal MSB-first 128 bytes', () {
+      final alpha = Uint8List(MonoBitmapEncoder.pixelCount);
+      // Threshold boundary: 128 -> 0, 129 -> 1.
+      alpha[0] = 129; // (0, 0) -> byte[0] bit 7 (0x80)
+      alpha[1] = 128; // (1, 0) -> bit 6 stays 0
+      alpha[7] = 255; // (7, 0) -> byte[0] bit 0 (0x01)
+      alpha[8] = 200; // (8, 0) -> byte[1] bit 7 (0x80)
+      alpha[32] = 255; // (0, 1) -> byte[4] bit 7 (0x80)
+      alpha[1023] = 255; // (31, 31) -> byte[127] bit 0 (0x01)
+
+      final packed = MonoBitmapEncoder.packAlpha32(alpha);
+      expect(packed.length, 128);
+      expect(packed[0], 0x81);
+      expect(packed[1], 0x80);
+      expect(packed[4], 0x80);
+      expect(packed[127], 0x01);
+
+      final b64 = MonoBitmapEncoder.encodeAlpha32ToBase64(alpha);
+      expect(b64.length, 172);
+      expect(MonoBitmapEncoder.decodeBase64ToMonoBytes(b64), equals(packed));
+    });
+
+    test('decodeBase64ToMonoBytes returns null for empty or invalid input', () {
+      expect(MonoBitmapEncoder.decodeBase64ToMonoBytes(''), isNull);
+      expect(MonoBitmapEncoder.decodeBase64ToMonoBytes('not-valid!'), isNull);
+      expect(MonoBitmapEncoder.decodeBase64ToMonoBytes('AQID'), isNull);
+    });
+  });
+
   group('MapsNotificationParser', () {
-    test('parses real Google Maps Android 15 raw notification sample', () {
-      final parser = MapsNotificationParser();
+    test('parses raw notification with largeIconAlpha32 into compact JSON with ico and no dir', () {
+      const parser = MapsNotificationParser();
+      final alpha32 = Uint8List(MonoBitmapEncoder.pixelCount);
+      alpha32[0] = 255;
+      final expectedIco = MonoBitmapEncoder.encodeAlpha32ToBase64(alpha32);
+
       final event = RawNotificationEvent.fromMap({
         'eventType': 'posted',
         'packageName': 'com.google.android.apps.maps',
@@ -33,6 +70,7 @@ void main() {
         'isOngoing': true,
         'category': 'navigation',
         'largeIconHash': 'deadbeef12345678',
+        'largeIconAlpha32': alpha32,
         'extras': {
           'android.title': '700 m',
           'android.text': 'Đ. Lê Văn Việt',
@@ -42,21 +80,22 @@ void main() {
 
       final parsed = parser.parsePosted(event);
       expect(parsed, isNotNull);
-      expect(parsed!.toJson(), {
+      final json = parsed!.toJson();
+      expect(json.containsKey('dir'), isFalse);
+      expect(json, {
         'st': 1,
         'dist': '700 m',
         'str': 'D. Le Van Viet',
-        'dir': 'UNK',
+        'ico': expectedIco,
         'dur': '25 phut',
         'rem': '13 km',
         'eta': '15:35',
       });
+      expect(parsed.ico.length, 172);
     });
 
-    test('maps known largeIconHash to dir', () {
-      final parser = MapsNotificationParser(
-        iconHashToDir: {'a1b2c3d4e5f60708': 'TL'},
-      );
+    test('sets ico to empty string when largeIconAlpha32 is absent', () {
+      const parser = MapsNotificationParser();
       final event = RawNotificationEvent.fromMap({
         'eventType': 'posted',
         'packageName': 'com.google.android.apps.maps',
@@ -64,7 +103,6 @@ void main() {
         'postTime': 1700000000000,
         'isOngoing': true,
         'category': 'navigation',
-        'largeIconHash': 'a1b2c3d4e5f60708',
         'extras': {
           'android.title': '200 m',
           'android.text': 'Đ. Võ Văn Ngân',
@@ -74,19 +112,13 @@ void main() {
 
       final parsed = parser.parsePosted(event);
       expect(parsed, isNotNull);
-      expect(parsed!.dir, 'TL');
-      expect(parsed.street, 'D. Vo Van Ngan');
+      expect(parsed!.ico, '');
+      expect(parsed.status, NavigationData.statusNavigating);
     });
 
-    test('default parser maps captured Android 15 largeIconHash values', () {
-      final parser = MapsNotificationParser();
-      final samples = {
-        '13ed96aa7be74e96': 'ST',
-        'd3b4613b56437752': 'TR',
-        '6b3b9b43a4850093': 'TL',
-      };
-
-      for (final entry in samples.entries) {
+    test('detects arrived status from Vietnamese and English keywords', () {
+      const parser = MapsNotificationParser();
+      for (final phrase in ['Đã đến nơi', 'Arrived at destination']) {
         final event = RawNotificationEvent.fromMap({
           'eventType': 'posted',
           'packageName': 'com.google.android.apps.maps',
@@ -94,41 +126,18 @@ void main() {
           'postTime': 1700000000000,
           'isOngoing': true,
           'category': 'navigation',
-          'largeIconHash': entry.key,
           'extras': {
-            'android.title': '300 m',
-            'android.text': 'Đ. Lê Văn Việt',
-            'android.subText': '5 phút · 1 km · Dự kiến 16:05',
+            'android.title': '0 m',
+            'android.text': phrase,
+            'android.subText': '0 phút · 0 m · Dự kiến 16:05',
           },
         });
-        expect(parser.parsePosted(event)?.dir, entry.value);
+        expect(parser.parsePosted(event)?.status, NavigationData.statusArrived);
       }
     });
 
-    test('falls back to keyword matching when hash is unmapped', () {
-      final parser = MapsNotificationParser();
-      final event = RawNotificationEvent.fromMap({
-        'eventType': 'posted',
-        'packageName': 'com.google.android.apps.maps',
-        'id': 1,
-        'postTime': 1700000000000,
-        'isOngoing': true,
-        'category': 'navigation',
-        'extras': {
-          'android.title': '100 m',
-          'android.text': 'Rẽ phải vào Xa lộ Hà Nội',
-          'android.subText': '10 phút · 4 km · Dự kiến 15:50',
-        },
-      });
-
-      final parsed = parser.parsePosted(event);
-      expect(parsed, isNotNull);
-      expect(parsed!.dir, 'TR');
-      expect(parsed.street, 'Re phai vao Xa lo Ha Noi');
-    });
-
     test('ignores non-navigation notifications', () {
-      final parser = MapsNotificationParser();
+      const parser = MapsNotificationParser();
       final event = RawNotificationEvent.fromMap({
         'eventType': 'posted',
         'packageName': 'com.google.android.apps.maps',
@@ -188,7 +197,7 @@ void main() {
       tracker.dispose();
     });
 
-    test('emits stopped status when no posted follows removed', () async {
+    test('emits stopped status with empty ico when no posted follows removed', () async {
       final tracker = NavigationSessionTracker(
         removedDebounce: const Duration(milliseconds: 30),
       );
@@ -209,6 +218,7 @@ void main() {
 
       expect(emitted.length, 1);
       expect(emitted.first.status, NavigationData.statusStopped);
+      expect(emitted.first.ico, '');
 
       tracker.dispose();
     });

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/storage/trip_log_store.dart';
 import '../controllers/raw_log_controller.dart';
+import '../widgets/mono_bitmap_preview.dart';
 
 class TripHistoryScreen extends StatelessWidget {
   const TripHistoryScreen({super.key, required this.controller});
@@ -259,9 +260,9 @@ class TripDetailScreen extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Container(
-                              width: 44,
-                              height: 44,
-                              padding: const EdgeInsets.all(6),
+                              width: 40,
+                              height: 40,
+                              padding: const EdgeInsets.all(5),
                               decoration: BoxDecoration(
                                 color: const Color(0xFF1E293B),
                                 borderRadius: BorderRadius.circular(8),
@@ -275,8 +276,14 @@ class TripDetailScreen extends StatelessWidget {
                                   : const Icon(
                                       Icons.navigation_outlined,
                                       color: Colors.white70,
-                                      size: 20,
+                                      size: 18,
                                     ),
+                            ),
+                            const SizedBox(width: 6),
+                            MonoBitmapPreview(
+                              icoBase64: step.data.ico,
+                              size: 40,
+                              padding: 5,
                             ),
                             const SizedBox(width: 10),
                             Expanded(
@@ -291,16 +298,31 @@ class TripDetailScreen extends StatelessWidget {
                                           context,
                                         ).textTheme.labelSmall,
                                       ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        step.data.dir,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelSmall
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                      ),
+                                      if (step.data.ico.isNotEmpty) ...[
+                                        const SizedBox(width: 8),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 1,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .primaryContainer,
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            '32x32 1-bit',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelSmall
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                          ),
+                                        ),
+                                      ],
                                       const Spacer(),
                                       Text(
                                         'st: ${step.data.status} (${step.data.statusLabel})',

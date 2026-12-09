@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navistream/core/parser/mono_bitmap_encoder.dart';
 import 'package:navistream/core/parser/navigation_data.dart';
 import 'package:navistream/core/storage/icon_cache_store.dart';
 import 'package:navistream/core/storage/trip_log_store.dart';
@@ -40,20 +41,25 @@ void main() {
           final store = TripLogStore();
           await store.init(tempDir.path);
 
-          const step1 = NavigationData(
+          final alpha1 = Uint8List(MonoBitmapEncoder.pixelCount)..[0] = 255;
+          final alpha2 = Uint8List(MonoBitmapEncoder.pixelCount)..[31] = 255;
+          final ico1 = MonoBitmapEncoder.encodeAlpha32ToBase64(alpha1);
+          final ico2 = MonoBitmapEncoder.encodeAlpha32ToBase64(alpha2);
+
+          final step1 = NavigationData(
             status: NavigationData.statusNavigating,
             distance: '700 m',
             street: 'D. Le Van Viet',
-            dir: 'ST',
+            ico: ico1,
             duration: '25 phut',
             remainingDistance: '13 km',
             eta: '15:35',
           );
-          const step2 = NavigationData(
+          final step2 = NavigationData(
             status: NavigationData.statusNavigating,
             distance: '200 m',
             street: 'Xa Lo Ha Noi',
-            dir: 'TR',
+            ico: ico2,
             duration: '20 phut',
             remainingDistance: '10 km',
             eta: '15:35',
@@ -99,6 +105,7 @@ void main() {
             'd3b4613b56437752',
           );
           expect(reloaded.trips.first.steps[1].data.street, 'Xa Lo Ha Noi');
+          expect(reloaded.trips.first.steps[1].data.ico, ico2);
 
           await reloaded.deleteTrip(reloaded.trips.first.id);
           expect(reloaded.trips, isEmpty);

@@ -6,7 +6,7 @@ class NavigationData {
     required this.status,
     required this.distance,
     required this.street,
-    required this.dir,
+    required this.ico,
     required this.duration,
     required this.remainingDistance,
     required this.eta,
@@ -21,7 +21,7 @@ class NavigationData {
       status: statusStopped,
       distance: '',
       street: '',
-      dir: 'UNK',
+      ico: '',
       duration: '',
       remainingDistance: '',
       eta: '',
@@ -33,7 +33,7 @@ class NavigationData {
       status: _parseStatus(json['st'] ?? json['status']),
       distance: (json['dist'] ?? json['distance'])?.toString() ?? '',
       street: (json['str'] ?? json['street'])?.toString() ?? '',
-      dir: _parseDir((json['dir'] ?? json['maneuver'])?.toString()),
+      ico: json['ico']?.toString() ?? '',
       duration: (json['dur'] ?? json['duration'])?.toString() ?? '',
       remainingDistance:
           (json['rem'] ?? json['remainingDistance'])?.toString() ?? '',
@@ -44,7 +44,7 @@ class NavigationData {
   final int status;
   final String distance;
   final String street;
-  final String dir;
+  final String ico;
   final String duration;
   final String remainingDistance;
   final String eta;
@@ -66,7 +66,7 @@ class NavigationData {
       'st': status,
       'dist': distance,
       'str': street,
-      'dir': dir,
+      'ico': ico,
       'dur': duration,
       'rem': remainingDistance,
       'eta': eta,
@@ -91,33 +91,6 @@ class NavigationData {
       case 'stopped':
       default:
         return statusStopped;
-    }
-  }
-
-  static String _parseDir(String? raw) {
-    switch (raw) {
-      case 'straight':
-        return 'ST';
-      case 'turn_left':
-        return 'TL';
-      case 'turn_right':
-        return 'TR';
-      case 'slight_left':
-        return 'SL';
-      case 'slight_right':
-        return 'SR';
-      case 'u_turn':
-        return 'UT';
-      case 'roundabout':
-        return 'RA';
-      case 'arrived':
-        return 'AR';
-      case 'unknown':
-      case null:
-      case '':
-        return 'UNK';
-      default:
-        return raw;
     }
   }
 }

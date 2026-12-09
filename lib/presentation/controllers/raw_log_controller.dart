@@ -6,35 +6,48 @@ import '../../core/native/notification_bridge.dart';
 import '../../core/parser/maps_notification_parser.dart';
 import '../../core/parser/navigation_data.dart';
 import '../../core/storage/icon_cache_store.dart';
+import '../../core/storage/mcu_config_store.dart';
 import '../../core/storage/trip_log_store.dart';
+import '../../core/transport/mcu_transport.dart';
+import '../../core/transport/tcp_mcu_transport.dart';
 
 /// Manages notification listener permission state, live raw logs, bitmap cache,
-/// parsed preview, and trip history persistence.
+/// parsed preview, trip history persistence, and MCU Wi-Fi TCP streaming.
 class RawLogController extends ChangeNotifier {
   RawLogController({
     NotificationBridge? bridge,
     NavigationSessionTracker? tracker,
     IconCacheStore? iconCache,
     TripLogStore? tripStore,
+    McuTransport? mcuTransport,
+    McuConfigStore? mcuConfigStore,
     this.maxLogEntries = 200,
   }) : _bridge = bridge ?? MethodChannelNotificationBridge(),
        _tracker = tracker ?? NavigationSessionTracker(),
        _iconCache = iconCache ?? IconCacheStore(),
-       _tripStore = tripStore ?? TripLogStore();
+       _tripStore = tripStore ?? TripLogStore(),
+       _mcuTransport = mcuTransport ?? TcpMcuTransport(),
+       _mcuConfigStore = mcuConfigStore ?? McuConfigStore();
 
   final NotificationBridge _bridge;
   final NavigationSessionTracker _tracker;
   final IconCacheStore _iconCache;
   final TripLogStore _tripStore;
+  final McuTransport _mcuTransport;
+  final McuConfigStore _mcuConfigStore;
   final int maxLogEntries;
 
   final List<RawNotificationEvent> _logs = [];
   StreamSubscription<RawNotificationEvent>? _subscription;
+  StreamSubscription<McuTransportStatus>? _mcuStatusSubscription;
 
   bool _isPermissionGranted = false;
   bool _isListenerConnected = false;
   bool _isLoading = false;
+  bool _wasMcuConnected = false;
   String? _errorMessage;
+  String? _mcuValidationError;
+  String? _lastSentJsonLine;
   NavigationData? _latestNavigation;
   String? _latestIconHash;
 
@@ -48,10 +61,23 @@ class RawLogController extends ChangeNotifier {
   List<RawNotificationEvent> get logs => List.unmodifiable(_logs);
   List<TripRecord> get trips => _tripStore.trips;
   TripRecord? get activeTrip => _tripStore.activeTrip;
+  McuTransportStatus get mcuStatus => _mcuTransport.status;
+  McuEndpoint get mcuEndpoint => _mcuConfigStore.endpoint;
+  bool get isMcuConnected => _mcuTransport.status.isConnected;
+  String? get mcuErrorMessage {
+    if (_mcuValidationError != null) return _mcuValidationError;
+    final state = _mcuTransport.status.state;
+    if (state == McuConnectionState.error ||
+        state == McuConnectionState.reconnecting) {
+      return _mcuTransport.status.message;
+    }
+    return null;
+  }
 
   Uint8List? getIconPng(String? hash) => _iconCache.getCachedSync(hash);
 
   Future<void> initialize() async {
+    _listenToMcuStatus();
     await _initStorage();
     _listenToNotifications();
     await refreshStatus();
@@ -62,10 +88,45 @@ class RawLogController extends ChangeNotifier {
       final storageDir = await _bridge.getAppStorageDir();
       await _iconCache.init(storageDir);
       await _tripStore.init(storageDir);
+      await _mcuConfigStore.init(storageDir);
       notifyListeners();
     } catch (_) {
       // Fallback to in-memory only if storage directory is unavailable.
     }
+  }
+
+  void _listenToMcuStatus() {
+    _wasMcuConnected = _mcuTransport.status.isConnected;
+    _mcuStatusSubscription?.cancel();
+    _mcuStatusSubscription = _mcuTransport.statusStream.listen((status) {
+      final nowConnected = status.isConnected;
+      if (!_wasMcuConnected && nowConnected) {
+        _lastSentJsonLine = null;
+        final latest = _latestNavigation;
+        if (latest != null && latest.status != NavigationData.statusStopped) {
+          _sendNavigationIfChanged(latest);
+        }
+      } else if (_wasMcuConnected && !nowConnected) {
+        _lastSentJsonLine = null;
+      }
+      _wasMcuConnected = nowConnected;
+      notifyListeners();
+    });
+  }
+
+  void _sendNavigationIfChanged(NavigationData data) {
+    if (!_mcuTransport.status.isConnected) return;
+    final jsonLine = data.toJsonLine();
+    if (jsonLine == _lastSentJsonLine) return;
+
+    _lastSentJsonLine = jsonLine;
+    unawaited(
+      _mcuTransport.send(data).then((sent) {
+        if (!sent && _lastSentJsonLine == jsonLine) {
+          _lastSentJsonLine = null;
+        }
+      }),
+    );
   }
 
   void _listenToNotifications() {
@@ -90,6 +151,7 @@ class RawLogController extends ChangeNotifier {
           if (isStopped) {
             _latestIconHash = null;
           }
+          _sendNavigationIfChanged(parsed);
           unawaited(
             _tripStore
                 .recordNavigation(
@@ -158,10 +220,44 @@ class RawLogController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> connectMcu({
+    required String host,
+    required String portText,
+  }) async {
+    final validationError = McuEndpoint.validate(host, portText);
+    if (validationError != null) {
+      _mcuValidationError = validationError;
+      notifyListeners();
+      return;
+    }
+
+    _mcuValidationError = null;
+    final endpoint = McuEndpoint(
+      host: host.trim(),
+      port: int.parse(portText.trim()),
+    );
+    await _mcuConfigStore.save(endpoint);
+    notifyListeners();
+    await _mcuTransport.connect(endpoint);
+  }
+
+  Future<void> disconnectMcu() async {
+    _mcuValidationError = null;
+    _lastSentJsonLine = null;
+    await _mcuTransport.disconnect();
+    notifyListeners();
+  }
+
+  Future<bool> sendTestToMcu() {
+    return _mcuTransport.send(buildSampleTestNavigationData());
+  }
+
   @override
   void dispose() {
     _subscription?.cancel();
+    _mcuStatusSubscription?.cancel();
     _tracker.dispose();
+    unawaited(_mcuTransport.dispose());
     super.dispose();
   }
 }
