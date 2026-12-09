@@ -35,3 +35,9 @@
   - Tích hợp luồng truyền tự động (kèm khử trùng lặp bản tin liên tiếp và đồng bộ trạng thái đang dẫn đường khi vừa kết nối) vào `RawLogController`, cùng thẻ **MCU Wi-Fi TCP** trên `HomeScreen` (IP/Port, `Kết nối` / `Ngắt kết nối`, trạng thái kết nối, bộ đếm gói đã gửi, `Send Test`).
   - Kiểm tra `flutter analyze` sạch lỗi (`No issues found!`) và `flutter test` pass (25/25 tests, bao gồm loopback TCP & widget integration tests).
   - Đã build `app-debug.apk` (`flutter build apk --debug`) và cài đặt lên thiết bị **TECNO KM5n** (`144301556V001191`, Android 15 / API 35) qua `flutter install --debug`.
+  - Tạo đặc tả bàn giao `docs/protocol.md` (`Protocol Version: 1.0`) kèm Golden Test Fixtures từ `Send Test` và cập nhật quy tắc đồng bộ cho repository MCU độc lập.
+- [ ] **Phase 4: Hardware End-to-End Test & Release Polish** *(Chờ hoàn tất firmware phía MCU ở repo độc lập)*
+  - Ghép test thực tế App Android (`TECNO KM5n`) ↔ MCU trên mạng Wi-Fi Hotspot / Router LAN.
+  - Kiểm tra độ ổn định kết nối TCP khi chạy nền / tắt màn hình lâu trên Android 15 (đánh giá bổ sung `Foreground Service` hoặc cấu hình tối ưu pin nếu cần).
+  - Tinh chỉnh hiển thị dữ liệu / bitmap sau khi quan sát thực tế trên màn hình MCU (nếu phát sinh nhu cầu thay đổi protocol phải nâng version tại `docs/protocol.md`).
+  - Đóng gói bản `release` APK (`flutter build apk --release`) sau khi kiểm thử thực tế đạt yêu cầu.

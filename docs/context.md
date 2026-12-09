@@ -1,6 +1,7 @@
 # Context Kỹ thuật — NaviStream
 
 > Tài liệu lưu trữ các quyết định kỹ thuật đã được chốt của dự án. Các mục phụ thuộc vào kết quả khảo sát thực tế từ Phase 1 sẽ được cập nhật bổ sung ở Phase 2.
+> Hợp đồng giao tiếp dùng chung với repository MCU độc lập được chuẩn hóa tại [protocol.md](protocol.md) (`Protocol Version: 1.0`).
 
 ## Thông tin Khởi tạo (Phase 0)
 - **Project Name:** `navistream`
@@ -75,3 +76,8 @@
 - **Lưu trữ Trip Log:**
   - Mỗi chuyến đi được lưu thành 1 file JSON tại `<filesDir>/trips/trip_<startEpochMs>.json`.
   - **Tự động phân tách Trip:** Tự động bắt đầu trip mới khi nhận sự kiện `navigating` (hoặc `arrived`) đầu tiên; ghi nhận từng bước chỉ đường (`timestamp`, `largeIconHash`, `data` theo chuẩn `NavigationData`); tự động kết thúc trip khi nhận `stopped` (sau debounce 500 ms) hoặc `arrived`. Dữ liệu được ghi xuống file ngay theo từng bước để tránh mất log nếu app bị đóng đột ngột.
+
+## 7. Tách Repository MCU & Đồng bộ Giao thức
+- **Mô hình tách repo:** Mã nguồn firmware phía MCU được phát triển trong một thư mục và Git repository độc lập với repo Android `navistream`.
+- **Hợp đồng giao tiếp chuẩn:** Hai repository đồng bộ thông qua tài liệu đánh phiên bản [protocol.md](protocol.md) (hiện tại `Protocol Version: 1.0`), bao gồm đặc tả TCP Server/Client, JSON Schema 7 trường, chuẩn bitmap 1-bit `32×32` và các **Golden Test Fixtures** trích trực tiếp từ `Send Test` / `NavigationData`.
+- **Nguyên tắc thay đổi giao thức:** Không thay đổi wire-format ở phía Android mà chưa tăng version trong `docs/protocol.md` và cập nhật song song sang repo MCU.

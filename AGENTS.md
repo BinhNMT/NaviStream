@@ -31,4 +31,5 @@ Mọi mã nguồn phải tuân thủ ranh giới trách nhiệm giữa các tầ
 
 ## 4. Context Sync (Đồng bộ Ngữ cảnh)
 - Mỗi khi có quyết định kỹ thuật mới được chốt (giao thức, schema, SDK, state management, v.v.), **bắt buộc cập nhật ngay** vào `docs/context.md` trước hoặc ngay khi bắt đầu triển khai.
+- **Protocol Sync:** Mọi thay đổi ảnh hưởng đến giao tiếp Wi-Fi TCP, JSON schema hoặc định dạng bitmap 1-bit `32×32` phải được chốt nâng phiên bản trong `docs/protocol.md` và đồng bộ sang repository MCU độc lập.
 - Ngôn ngữ giao tiếp và tài liệu: **Tiếng Việt**; tên file, thư mục, symbol và thuật ngữ kỹ thuật dùng **Tiếng Anh chuẩn**.
